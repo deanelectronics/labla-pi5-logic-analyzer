@@ -113,6 +113,23 @@ Run in order. Each check reports **OK / WARNING / FAIL** with the evidence (cycl
 8. **Reference comparison:** compares the run with a verified reference recording of the same machine and reports the
    **first divergence** (see §4 for how runs are compared).
 
+### Reference recordings ("a recorded working computer")
+
+Comparing against a known-good machine is the **core** diagnostic. It works for any machine, even one without a
+detailed machine profile:
+
+1. **Record a reference:** boot a working machine (your own, a friend's, or a download from the community server)
+   from reset, several times – e.g. 5 cold boots and 5 warm resets.
+2. **Learn the normal variation:** labla aligns the recordings on the program flow and marks what differs between
+   them as *variable*: uninitialised RAM values, the phase of interrupts relative to the code, DRAM refresh, keyboard
+   scanning results, the number of iterations of wait loops. Everything else is *stable*.
+3. **Compare the faulty machine:** only deviations in stable parts are reported, starting with the first one, e.g.
+   *"reference: after the RAM test at $FD50 the boot continues to $FD6E; here it reads $FF instead of $55 at $0400
+   (bit 1 and bit 3 wrong) and restarts the test"*.
+
+A reference can be a single recording, but several recordings give far fewer false alarms. References stay local
+unless the user uploads them (§4).
+
 ## 3. Machine profiles
 
 A machine profile is a plain data file in the repository (`retro/machines/<machine>.yaml`) written by the community:
