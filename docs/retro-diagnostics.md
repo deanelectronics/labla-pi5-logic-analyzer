@@ -124,7 +124,7 @@ detailed machine profile:
    them as *variable*: uninitialised RAM values, the phase of interrupts relative to the code, DRAM refresh, keyboard
    scanning results, the number of iterations of wait loops. Everything else is *stable*.
 3. **Compare the faulty machine:** only deviations in stable parts are reported, starting with the first one, e.g.
-   *"reference: after the RAM test at $FD50 the boot continues to $FD6E; here it reads $FF instead of $55 at $0400
+   *"reference: after the RAM test at $FD50 the boot continues to $FD6E; here it reads $5F instead of $55 at $0400
    (bit 1 and bit 3 wrong) and restarts the test"*.
 
 A reference can be a single recording, but several recordings give far fewer false alarms. References stay local
