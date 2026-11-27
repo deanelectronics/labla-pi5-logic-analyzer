@@ -39,6 +39,12 @@ block generates output signals with the same precision.
 | Raspberry Pi 5, Pi 500, Pi 500+, CM5 (with a 40-pin carrier) | ✅ | ✅ |
 | Pi 4, Pi 400, Pi 3, Zero 2 W and other 40-pin Pis | ❌ (no RP1/PIO) | ✅ as a protected level translator for ordinary GPIO use |
 
+## Planned: retro computer diagnostics
+
+CPU socket adapters (6502/6510, Z80, 8080/8085, 8088/8086, 6809, 68000 …) that let labla capture every bus cycle of a
+vintage computer and diagnose it automatically: ROM and RAM checks down to the faulty chip, disassembled traces, and a
+comparison with shared reference recordings of working machines. See [docs/retro-diagnostics.md](docs/retro-diagnostics.md).
+
 ## Repository layout
 
 | Path | |
