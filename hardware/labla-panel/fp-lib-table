@@ -1,0 +1,4 @@
+(fp_lib_table
+  (version 7)
+  (lib (name "labla-panel")(type "KiCad")(uri "${KIPRJMOD}/labla-panel.pretty")(options "")(descr "labla-panel footprints"))
+)

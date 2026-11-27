@@ -13,6 +13,8 @@ cost very little:
 - **labla-front** (optional, open hardware): a 60 × 105 mm board that protects the Pi and translates every channel
   to **1.65–5.5 V** with per-channel direction, automatic Vio from the target, ESD and over-current protection, plus a
   3D-printable enclosure.
+- **labla-panel** (optional, open hardware): a 305 × 74 mm front panel with 40 colour-coded 4 mm terminals in the
+  Pi header order, connected to labla-front by a ribbon cable.
 
 Everything runs on the Pi: a small C engine, a Python service with only standard-library dependencies, and a
 single-file web UI. Control it from a browser, the `labla` command-line tool or your own scripts.
@@ -43,6 +45,7 @@ block generates output signals with the same precision.
 |---|---|
 | [`software/`](software/) | Capture engine (C), service and web UI (Python), CLI client, deploy script – **MIT** |
 | [`hardware/labla-front/`](hardware/labla-front/) | KiCad 10 project, JLCPCB production files, renders, OpenSCAD enclosure, generator scripts – **CERN-OHL-P-2.0** |
+| [`hardware/labla-panel/`](hardware/labla-panel/) | Front panel: 40 × 4 mm terminals (Cliff CL1500) in Pi header order, colour-coded, IDC header on the back – **CERN-OHL-P-2.0** |
 
 ## Quick start
 
