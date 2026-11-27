@@ -1,0 +1,681 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>labla · logic analyser</title>
+<script>window.__errs=[];addEventListener("error",e=>__errs.push(e.message+" @"+e.lineno));addEventListener("unhandledrejection",e=>__errs.push("promise: "+(e.reason&&e.reason.message||e.reason)));</script>
+<style>
+:root{
+  --bg:#0f1216; --panel:#161b21; --panel2:#1c232b; --line:#2a333d; --text:#d8dee6; --dim:#8693a1;
+  --accent:#4fb3ff; --ok:#3ecf8e; --warn:#ffb547; --err:#ff5d5d; --hi:#3ecf8e; --cur-a:#ffb547; --cur-b:#c792ea;
+  --mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+}
+*{box-sizing:border-box;scrollbar-color:#2a333d transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+button,select,input{font:inherit;color:inherit}
+header{display:flex;align-items:center;gap:14px;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:15px;margin:0;font-weight:650;letter-spacing:.3px}
+header h1 span{color:var(--accent)}
+.pill{padding:2px 9px;border-radius:99px;background:var(--panel2);border:1px solid var(--line);font-size:12px;color:var(--dim)}
+.pill.run{color:var(--warn);border-color:var(--warn)} .pill.ok{color:var(--ok);border-color:#2b6b50} .pill.err{color:var(--err);border-color:var(--err)}
+nav{margin-left:auto;display:flex;gap:4px}
+nav button{background:none;border:1px solid transparent;padding:4px 10px;border-radius:6px;color:var(--dim);cursor:pointer}
+nav button.on{background:var(--panel2);border-color:var(--line);color:var(--text)}
+main{display:grid;grid-template-columns:330px 1fr;height:calc(100% - 43px)}
+aside{border-right:1px solid var(--line);overflow:auto;background:var(--panel);padding:12px}
+section.view{display:flex;flex-direction:column;min-width:0;min-height:0}
+h2{font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--dim);margin:14px 0 6px;font-weight:600}
+h2:first-child{margin-top:0}
+.row{display:flex;gap:8px;align-items:center;margin:5px 0}
+.row label{flex:0 0 92px;color:var(--dim)}
+.row > input,.row > select{flex:1;min-width:0}
+input,select{background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:4px 6px}
+input:focus,select:focus{outline:1px solid var(--accent);border-color:var(--accent)}
+.btn{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 12px;cursor:pointer}
+.btn:hover{border-color:var(--dim)}
+.btn.primary{background:#1d4f78;border-color:#2f6d9f;color:#fff;font-weight:600}
+.btn.primary:hover{background:#235c8a}
+.btn.danger{border-color:#7a3434;color:#ffb3b3}
+.btn:disabled{opacity:.45;cursor:default}
+a.btn{color:inherit;text-decoration:none;display:inline-block}
+.hint{color:var(--dim);font-size:12px}
+.hint.warn{color:var(--warn)} .hint.err{color:var(--err)}
+/* header map */
+.hdr{display:grid;grid-template-columns:1fr 1fr;gap:2px 6px;font-family:var(--mono);font-size:11px}
+.pin{display:flex;align-items:center;gap:5px;padding:2px 5px;border-radius:4px;border:1px solid transparent;user-select:none;white-space:nowrap;overflow:hidden}
+.pin:nth-child(odd){flex-direction:row-reverse;text-align:right}
+.pin .n{color:var(--dim);width:16px;text-align:center;flex:none}
+.pin .dot{width:9px;height:9px;border-radius:50%;flex:none;border:1px solid var(--line);background:#222}
+.pin.pwr .dot{background:#b13c3c} .pin.p33 .dot{background:#d9822b} .pin.gnd .dot{background:#555;border-color:#777}
+.pin.gpio{cursor:pointer} .pin.gpio:hover{border-color:var(--line);background:var(--panel2)}
+.pin.gpio .dot{background:#2b3540}
+.pin.sel{background:#173048;border-color:#2f6d9f} .pin.sel .dot{background:var(--accent)}
+.pin.bad .lbl{text-decoration:underline dotted var(--warn)}
+.pin .lbl{overflow:hidden;text-overflow:ellipsis}
+.chlist{display:flex;flex-direction:column;gap:3px;margin-top:6px}
+.ch{display:flex;align-items:center;gap:6px;background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:3px 6px}
+.ch .sw{width:10px;height:10px;border-radius:2px;flex:none}
+.ch b{font-family:var(--mono);font-weight:500;width:58px}
+.ch input.alias{flex:1;min-width:0;padding:1px 4px;font-size:12px}
+.ch select{padding:1px 3px;font-size:12px}
+.ch .x{cursor:pointer;color:var(--dim);padding:0 3px}
+/* toolbar + canvas */
+.toolbar{display:flex;gap:6px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+.toolbar .sep{width:1px;height:20px;background:var(--line);margin:0 4px}
+.toolbar .meas{font-family:var(--mono);font-size:12px;color:var(--dim);margin-left:auto;white-space:nowrap}
+.toolbar .meas b{color:var(--text);font-weight:500}
+.canvaswrap{flex:1;position:relative;min-height:120px;overflow:hidden}
+canvas#wave{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;display:block}
+.overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--dim);pointer-events:none;font-size:14px}
+.bottom{height:240px;border-top:1px solid var(--line);display:grid;grid-template-columns:1.1fr 1fr;min-height:0}
+.bottom > div{overflow:auto;padding:10px 12px;min-width:0}
+.bottom > div + div{border-left:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:12px}
+th{text-align:left;color:var(--dim);font-weight:500;border-bottom:1px solid var(--line);padding:3px 6px;position:sticky;top:0;background:var(--bg)}
+td{padding:3px 6px;border-bottom:1px solid #1c232b;font-family:var(--mono)}
+tr.click{cursor:pointer} tr.click:hover td{background:var(--panel2)}
+.dec{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:8px;margin-bottom:8px}
+.dec .head{display:flex;align-items:center;gap:6px}
+.dec .head b{flex:1}
+.grid2{display:grid;grid-template-columns:auto 1fr;gap:4px 8px;align-items:center;margin-top:6px}
+.grid2 label{color:var(--dim);font-size:12px}
+.tabs{display:none}
+.tabs.on{display:block}
+main.tabs.on{display:grid}
+.gpiotab{padding:14px;overflow:auto;height:100%}
+.gpiotab table td{vertical-align:middle}
+.lvl{display:inline-block;width:34px;text-align:center;border-radius:4px;padding:0 4px}
+.lvl.h{background:#1d4a37;color:var(--ok)} .lvl.l{background:#2a2f36;color:var(--dim)}
+.mini{padding:2px 7px;font-size:12px;border-radius:5px}
+.hist td{font-family:inherit}
+progress{width:100%;height:6px}
+::-webkit-scrollbar{width:10px;height:10px} ::-webkit-scrollbar-thumb{background:#2a333d;border-radius:5px}
+</style>
+</head>
+<body>
+<header>
+  <h1>labla <span>·</span> <span id="hostname">…</span></h1>
+  <span class="pill" id="status">connecting…</span>
+  <span class="hint" id="model"></span>
+  <nav>
+    <button class="on" data-tab="analyser">Analyser</button>
+    <button data-tab="gpio">Digital IO</button>
+    <button data-tab="history">History</button>
+  </nav>
+</header>
+
+<main id="tab-analyser" class="tabs on">
+  <aside>
+    <h2>Channels — click pins</h2>
+    <div class="hdr" id="hdr"></div>
+    <div class="chlist" id="chlist"></div>
+    <div class="hint" id="window"></div>
+
+    <h2>Sampling</h2>
+    <div class="row"><label>Rate</label><select id="rate"></select></div>
+    <div class="row"><label>Length</label><input id="len" value="10"><select id="lenunit" style="flex:0 0 78px">
+      <option value="1e-6">µs</option><option value="1e-3" selected>ms</option><option value="1">s</option><option value="S">samples</option></select></div>
+    <div class="row"><label>Pull</label><select id="pull"><option value="down">pull-down (~50k)</option><option value="none">none (high-Z)</option><option value="up">pull-up (~50k)</option></select></div>
+    <div class="hint" id="mem"></div>
+
+    <h2>Trigger</h2>
+    <div class="hint">Set conditions per channel above. All conditions must be true at the same time (AND).</div>
+    <div class="row"><label>Pre-trigger</label><input id="pre" type="range" min="0" max="90" value="10"><span id="prev" style="width:36px;text-align:right">10%</span></div>
+    <div class="row"><label>Timeout</label><input id="timeout" value="10" style="flex:0 0 70px"><span class="hint">s</span></div>
+
+    <div class="row" style="margin-top:14px">
+      <button class="btn primary" id="run" style="flex:1">▶ Start capture</button>
+      <button class="btn danger" id="stop" disabled>■</button>
+    </div>
+    <progress id="prog" max="1" value="0" style="display:none"></progress>
+    <div class="hint" id="capmsg"></div>
+  </aside>
+
+  <section class="view">
+    <div class="toolbar">
+      <button class="btn mini" id="zin" title="Zoom in (+)">＋</button>
+      <button class="btn mini" id="zout" title="Zoom out (−)">－</button>
+      <button class="btn mini" id="zfit" title="Show all (0)">⤢ All</button>
+      <button class="btn mini" id="ztrig" title="Go to trigger (t)">⌖ Trigger</button>
+      <span class="sep"></span>
+      <a class="btn mini" id="dlsr" download>⭳ .sr (PulseView)</a>
+      <button class="btn mini" id="keep" title="Protect from automatic cleanup">★ Keep</button>
+      <span class="meas" id="meas"></span>
+    </div>
+    <div class="canvaswrap" id="cw">
+      <canvas id="wave"></canvas>
+      <div class="overlay" id="ov">Select channels and start a capture.</div>
+    </div>
+    <div class="bottom">
+      <div>
+        <h2>Measurements in view</h2>
+        <table id="stats"><thead><tr><th>Channel</th><th>Frequency</th><th>Period</th><th>Duty</th><th>Edges ↑/↓</th></tr></thead><tbody></tbody></table>
+        <div class="hint" style="margin-top:8px">Wheel = zoom · drag = pan · click = cursor A · shift+click = cursor B · double-click = show all</div>
+      </div>
+      <div>
+        <h2 style="display:flex;align-items:center;gap:8px">Protocol decoders
+          <select id="pdsel" style="margin-left:auto;text-transform:none;letter-spacing:0"></select>
+          <button class="btn mini" id="pdadd">+ Add</button></h2>
+        <div id="decs"></div>
+        <table id="anntab" style="display:none"><thead><tr><th>Time</th><th>Decoder</th><th>Data</th></tr></thead><tbody></tbody></table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="tab-gpio" class="tabs gpiotab" style="height:calc(100% - 43px)">
+  <div style="display:grid;grid-template-columns:minmax(520px,1.4fr) 1fr;gap:24px">
+    <div>
+      <h2>GPIO status <button class="btn mini" id="gpref" style="margin-left:8px">↻</button>
+        <label style="text-transform:none;letter-spacing:0;margin-left:8px"><input type="checkbox" id="gpauto" checked> live</label></h2>
+      <table id="gptab"><thead><tr><th>GPIO</th><th>Pin</th><th>Function</th><th>Pull</th><th>Level</th><th>Control</th><th>Note</th></tr></thead><tbody></tbody></table>
+    </div>
+    <div>
+      <h2>Signal generator (PIO)</h2>
+      <div class="row"><label>GPIO</label><select id="gpin"></select></div>
+      <div class="row"><label>Frequency</label><input id="gfreq" value="1000"><select id="gfu" style="flex:0 0 70px"><option value="1">Hz</option><option value="1e3">kHz</option><option value="1e6">MHz</option></select></div>
+      <div class="row"><label>Duty</label><input id="gduty" value="50" style="flex:0 0 70px"><span class="hint">%</span></div>
+      <div class="row"><button class="btn primary" id="gstart">Start</button><span class="hint" id="gmsg"></span></div>
+      <div id="glist"></div>
+      <h2>Protection</h2>
+      <div class="hint" id="protect"></div>
+    </div>
+  </div>
+</div>
+
+<div id="tab-history" class="tabs gpiotab" style="height:calc(100% - 43px)">
+  <h2>Previous captures <button class="btn mini" id="href" style="margin-left:8px">↻</button></h2>
+  <table class="hist" id="htab"><thead><tr><th>Time</th><th>Name</th><th>Channels</th><th>Rate</th><th>Samples</th><th>Trigger</th><th>Status</th><th></th></tr></thead><tbody></tbody></table>
+</div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const api = async (path, opt = {}) => {
+  const r = await fetch("/api/" + path, {headers: {"Content-Type": "application/json"}, ...opt,
+    body: opt.body && typeof opt.body !== "string" ? JSON.stringify(opt.body) : opt.body});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+};
+const COLORS = ["#4fb3ff","#3ecf8e","#ffb547","#ff7ab6","#c792ea","#5ee0d6","#f78c6c","#a5d85f","#ffd866","#82aaff","#ff5d5d","#89ddff"];
+const PHYS = {}; // phys -> gpio
+const PWR = {1:"3V3",17:"3V3",2:"5V",4:"5V",6:"GND",9:"GND",14:"GND",20:"GND",25:"GND",30:"GND",34:"GND",39:"GND"};
+const fmtT = s => { const a = Math.abs(s);
+  if (a === 0) return "0"; if (a < 1e-6) return (s*1e9).toPrecision(4).replace(/\.?0+$/,"") + " ns";
+  if (a < 1e-3) return (s*1e6).toPrecision(4).replace(/\.?0+$/,"") + " µs";
+  if (a < 1) return (s*1e3).toPrecision(4).replace(/\.?0+$/,"") + " ms"; return s.toPrecision(4).replace(/\.?0+$/,"") + " s"; };
+const fmtHz = f => { if (!isFinite(f) || f <= 0) return "–";
+  if (f >= 1e6) return (f/1e6).toPrecision(6).replace(/\.?0+$/,"") + " MHz";
+  if (f >= 1e3) return (f/1e3).toPrecision(6).replace(/\.?0+$/,"") + " kHz"; return f.toPrecision(5).replace(/\.?0+$/,"") + " Hz"; };
+const fmtRate = r => r >= 1e6 ? (r/1e6).toString().replace(/(\.\d{3})\d+/,"$1") + " MS/s" : r >= 1e3 ? (r/1e3) + " kS/s" : r + " S/s";
+const fmtN = n => n >= 1e9 ? (n/1e9).toFixed(2)+" G" : n >= 1e6 ? (n/1e6).toFixed(2)+" M" : n >= 1e3 ? (n/1e3).toFixed(1)+" k" : String(n);
+
+let INFO = null;
+const st = {
+  sel: JSON.parse(localStorage.labla_sel || "[]"),         // [{gpio, alias, trig}]
+  cap: null,          // meta of loaded capture
+  view: {a: 0, b: 1}, // sample range shown
+  vdata: null, curA: null, curB: null,
+  decs: [],           // [{pd, detail, pins, options, anns, color}]
+};
+const save = () => localStorage.labla_sel = JSON.stringify(st.sel);
+window.st = st; // for debugging / automated UI tests
+
+/* ---------------------------------------------------------------- setup */
+async function init() {
+  INFO = await api("info");
+  $("#hostname").textContent = INFO.host; $("#model").textContent = INFO.model;
+  setStatus(INFO.busy ? "capturing…" : "ready", INFO.busy ? "run" : "ok");
+  for (const h of INFO.header) if (h.phys) PHYS[h.phys] = h.gpio;
+  buildHeader(); renderSel();
+  const pds = await api("decoders");
+  const common = ["uart","i2c","spi","onewire_link","can","pwm","timing","counter","ir_nec","ws281x","dht11","i2s","jtag","swd","lin","modbus","sdcard_spi","usb_signalling","parallel","mdio","midi","dcf77"];
+  const sel = $("#pdsel");
+  const og1 = document.createElement("optgroup"); og1.label = "Common";
+  const og2 = document.createElement("optgroup"); og2.label = "All";
+  for (const c of common) { const d = pds.find(p => p.id === c); if (d) og1.append(new Option(`${d.id} — ${d.name}`, d.id)); }
+  for (const d of pds) og2.append(new Option(`${d.id} — ${d.name}`, d.id));
+  sel.append(og1, og2);
+  for (let g = 0; g < 28; g++) if (!INFO.no_output.includes(g)) $("#gpin").append(new Option("GPIO" + g + " (pin " + INFO.header[g].phys + ")", g));
+  $("#gpin").value = 22;
+  $("#protect").innerHTML = "Outputs blocked on: " + INFO.no_output.map(g => `<b>GPIO${g}</b>`).join(", ") +
+    ".<br>Change in <code>~/labla/config.json</code> (<code>no_output</code>).";
+  const caps = await api("captures");
+  const last = caps.find(c => c.state === "done" || c.state === "stopped");
+  if (INFO.busy) watch(INFO.busy); else if (last) loadCapture(last.id);
+}
+
+function buildHeader() {
+  const el = $("#hdr"); el.innerHTML = "";
+  for (let p = 1; p <= 40; p++) {
+    const d = document.createElement("div"); d.className = "pin";
+    const g = PHYS[p];
+    if (g !== undefined) {
+      const h = INFO.header[g];
+      d.classList.add("gpio"); d.dataset.gpio = g;
+      d.title = `GPIO${g} · physical pin ${p}` + (h.alt ? ` · ${h.alt}` : "") + (h.note ? `\n⚠ ${h.note}` : "");
+      if (h.note && !/EEPROM|pull-up on board/.test(h.note)) d.classList.add("bad");
+      d.innerHTML = `<span class="n">${p}</span><span class="dot"></span><span class="lbl">GPIO${g}${h.alt ? " <span class=hint>" + h.alt + "</span>" : ""}</span>`;
+      d.onclick = () => toggleCh(g);
+    } else {
+      const t = PWR[p]; d.classList.add(t === "GND" ? "gnd" : t === "5V" ? "pwr" : "p33");
+      d.innerHTML = `<span class="n">${p}</span><span class="dot"></span><span class="lbl hint">${t}</span>`;
+    }
+    el.append(d);
+  }
+}
+function toggleCh(g) {
+  const i = st.sel.findIndex(c => c.gpio === g);
+  if (i >= 0) st.sel.splice(i, 1); else st.sel.push({gpio: g, alias: "", trig: ""});
+  st.sel.sort((a, b) => a.gpio - b.gpio); save(); renderSel();
+}
+function renderSel() {
+  document.querySelectorAll(".pin.gpio").forEach(d => d.classList.toggle("sel", st.sel.some(c => c.gpio == d.dataset.gpio)));
+  const el = $("#chlist"); el.innerHTML = "";
+  st.sel.forEach((c, i) => {
+    const d = document.createElement("div"); d.className = "ch";
+    d.innerHTML = `<span class="sw" style="background:${COLORS[i % COLORS.length]}"></span><b>GPIO${c.gpio}</b>
+      <input class="alias" placeholder="name (e.g. SDA)" value="${c.alias || ""}">
+      <select title="Trigger condition"><option value="">–</option><option value="r">↑ rise</option><option value="f">↓ fall</option>
+      <option value="e">↕ edge</option><option value="h">H high</option><option value="l">L low</option></select><span class="x" title="Remove">✕</span>`;
+    const [inp, sel, x] = [d.querySelector("input"), d.querySelector("select"), d.querySelector(".x")];
+    sel.value = c.trig || "";
+    inp.oninput = () => { c.alias = inp.value; save(); draw(); };
+    sel.onchange = () => { c.trig = sel.value; save(); planInfo(); };
+    x.onclick = () => toggleCh(c.gpio);
+    el.append(d);
+  });
+  planInfo();
+}
+function windowOf() {
+  if (!st.sel.length) return null;
+  const lo = st.sel[0].gpio, hi = st.sel[st.sel.length - 1].gpio;
+  const width = [1,2,4,8,16,32].find(w => w >= hi - lo + 1);
+  return {lo, hi, width, base: width === 32 ? 0 : lo};
+}
+function planInfo() {
+  const w = windowOf(), rs = $("#rate"), prev = Number(rs.value) || 1e6;
+  if (!w) { $("#window").textContent = "No channels selected."; rs.innerHTML = ""; return; }
+  const info = INFO.widths[w.width];
+  rs.innerHTML = "";
+  for (const r of info.rates) rs.append(new Option(fmtRate(r), r));
+  rs.value = info.rates.includes(prev) ? prev : info.rates.reduce((b, r) => Math.abs(Math.log(r/prev)) < Math.abs(Math.log(b/prev)) ? r : b);
+  $("#window").innerHTML = `Window GPIO${w.base}–${w.base + w.width - 1} (${w.width} bits) · max <b>${fmtRate(info.max_rate)}</b>` +
+    (w.width >= 16 ? `<br><span class="warn">Tip: channels closer together allow a higher maximum rate.</span>` : "");
+  memInfo();
+}
+function samplesReq() {
+  const rate = Number($("#rate").value), v = Number($("#len").value), u = $("#lenunit").value;
+  return Math.max(16, Math.round(u === "S" ? v : v * Number(u) * rate));
+}
+function memInfo() {
+  const w = windowOf(); if (!w) return;
+  const n = samplesReq(), bytes = n * Math.max(1, w.width / 8), rate = Number($("#rate").value);
+  const el = $("#mem");
+  el.className = "hint" + (bytes > INFO.max_capture_bytes ? " err" : "");
+  el.textContent = `${fmtN(n)}samples · ${fmtT(n / rate)} · ${fmtN(bytes)}B`;
+}
+["#rate", "#len", "#lenunit"].forEach(s => $(s).addEventListener("input", memInfo));
+$("#pre").oninput = () => $("#prev").textContent = $("#pre").value + "%";
+
+/* -------------------------------------------------------------- capture */
+function setStatus(t, cls) { const s = $("#status"); s.textContent = t; s.className = "pill " + (cls || ""); }
+$("#run").onclick = async () => {
+  const trig = st.sel.filter(c => c.trig).map(c => ({gpio: c.gpio, cond: c.trig}));
+  const body = {channels: st.sel.map(c => c.gpio), rate: Number($("#rate").value), samples: samplesReq(),
+    trigger: trig, pre: trig.length ? Number($("#pre").value) / 100 : 0, timeout: Number($("#timeout").value),
+    pull: $("#pull").value, aliases: Object.fromEntries(st.sel.filter(c => c.alias).map(c => [c.gpio, c.alias]))};
+  $("#capmsg").textContent = ""; $("#capmsg").className = "hint";
+  try { const m = await api("captures", {method: "POST", body}); watch(m.id); }
+  catch (e) { $("#capmsg").textContent = e.message; $("#capmsg").className = "hint err"; }
+};
+let watching = null;
+async function watch(id) {
+  watching = id; $("#run").disabled = true; $("#stop").disabled = false; $("#prog").style.display = "";
+  $("#stop").onclick = () => api(`captures/${id}/stop`, {method: "POST"}).catch(() => {});
+  while (watching === id) {
+    let m; try { m = await api("captures/" + id); } catch { break; }
+    const ev = (m.events || []).at(-1) || {};
+    const label = {starting: "starting…", armed: "waiting for trigger…", waiting: "waiting for trigger…", triggered: "triggered – capturing…", capturing: "capturing…"}[m.state];
+    if (label) { setStatus(m.trig ? label : "capturing…", "run"); $("#prog").value = ev.progress || (m.state === "triggered" ? 0.05 : 0);
+      $("#capmsg").textContent = ev.elapsed ? `waited ${ev.elapsed.toFixed(1)} s` : ""; }
+    else {
+      watching = null;
+      if (m.state === "error") { setStatus("error", "err"); $("#capmsg").textContent = m.error; $("#capmsg").className = "hint err"; }
+      else if (m.state === "timeout") { setStatus("no trigger", "err"); $("#capmsg").textContent = `The trigger did not fire within ${m.timeout} s.`; $("#capmsg").className = "hint warn"; }
+      else if (m.state === "aborted") { setStatus("aborted", ""); }
+      else { setStatus("done", "ok"); loadCapture(id, m);
+        if (m.result && m.result.overrun) { $("#capmsg").textContent = `⚠ DMA could not keep up (lag ${m.result.lag.toFixed(3)} s) – lower the rate.`; $("#capmsg").className = "hint warn"; } }
+      break;
+    }
+    await new Promise(r => setTimeout(r, 250));
+  }
+  $("#run").disabled = false; $("#stop").disabled = true; $("#prog").style.display = "none";
+}
+
+async function loadCapture(id, meta) {
+  const m = meta || await api("captures/" + id);
+  if (!m.result) return;
+  st.cap = m; st.curA = st.curB = null;
+  const total = m.result.samples;
+  st.view = {a: 0, b: total};
+  $("#ov").style.display = "none";
+  $("#dlsr").href = `/api/captures/${id}/capture.sr`;
+  // restore aliases from capture
+  st.decs.forEach(d => d.anns = null);
+  renderDecs();
+  await refreshView();
+}
+
+/* ------------------------------------------------------------- waveform */
+const cv = $("#wave"), ctx = cv.getContext("2d");
+const LAYOUT = {top: 26, left: 92, rowH: 34, decH: 26};
+let vtimer = null, vseq = 0;
+function capRows() { // channels to display, in order
+  if (!st.cap) return [];
+  const al = st.cap.aliases || {};
+  return st.cap.channels.map((g, i) => ({gpio: g, idx: g - st.cap.base, color: COLORS[i % COLORS.length],
+    alias: (st.sel.find(c => c.gpio === g) || {}).alias || al[g] || ""}));
+}
+function resize() {
+  const r = $("#cw").getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  cv.width = r.width * dpr; cv.height = r.height * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  scheduleView(0);
+}
+new ResizeObserver(resize).observe($("#cw"));
+function plotW() { return cv.clientWidth - LAYOUT.left - 8; }
+function s2x(s) { return LAYOUT.left + (s - st.view.a) / (st.view.b - st.view.a) * plotW(); }
+function x2s(x) { return st.view.a + (x - LAYOUT.left) / plotW() * (st.view.b - st.view.a); }
+function scheduleView(ms = 60) { clearTimeout(vtimer); vtimer = setTimeout(refreshView, ms); draw(); }
+async function refreshView() {
+  if (!st.cap) return draw();
+  const seq = ++vseq, a = Math.floor(st.view.a), b = Math.ceil(st.view.b);
+  const buckets = Math.max(10, Math.floor(plotW()));
+  try {
+    const v = await api(`captures/${st.cap.id}/view?start=${a}&end=${b}&buckets=${buckets}`);
+    if (seq !== vseq) return;
+    st.vdata = v; draw(); stats();
+  } catch (e) { console.error(e); }
+}
+function clampView() {
+  const T = st.cap.result.samples;
+  let {a, b} = st.view; const span = Math.max(8, Math.min(T, b - a));
+  if (a < 0) a = 0; b = a + span; if (b > T) { b = T; a = Math.max(0, T - span); }
+  st.view = {a, b};
+}
+function zoom(f, cx) {
+  if (!st.cap) return;
+  const c = cx === undefined ? (st.view.a + st.view.b) / 2 : x2s(cx);
+  st.view = {a: c - (c - st.view.a) * f, b: c + (st.view.b - c) * f}; clampView(); scheduleView();
+}
+function draw() {
+  const W = cv.clientWidth, H = cv.clientHeight;
+  ctx.clearRect(0, 0, W, H);
+  if (!st.cap) return;
+  const rate = st.cap.rate, rows = capRows(), pw = plotW();
+  // time axis
+  ctx.font = "11px " + getComputedStyle(document.body).getPropertyValue("--mono");
+  ctx.fillStyle = "#161b21"; ctx.fillRect(0, 0, W, LAYOUT.top);
+  const span = (st.view.b - st.view.a) / rate, trigS = st.cap.result.pre;
+  const raw = span / 8, mag = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 5, 10].map(k => k * mag).find(s => s >= raw);
+  const t0 = (st.view.a - trigS) / rate, first = Math.ceil(t0 / step) * step;
+  ctx.textBaseline = "middle";
+  for (let t = first; t < t0 + span; t += step) {
+    const x = s2x(t * rate + trigS);
+    ctx.strokeStyle = "#232b34"; ctx.beginPath(); ctx.moveTo(x + .5, LAYOUT.top); ctx.lineTo(x + .5, H); ctx.stroke();
+    ctx.fillStyle = "#8693a1"; ctx.fillText(fmtT(Math.abs(t) < step / 1e6 ? 0 : t), x + 3, LAYOUT.top / 2);
+  }
+  // trigger marker
+  if (st.cap.trig) { const x = s2x(trigS); if (x >= LAYOUT.left && x <= W) {
+    ctx.strokeStyle = "#ff5d5d"; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(x + .5, LAYOUT.top); ctx.lineTo(x + .5, H); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = "#ff5d5d"; ctx.beginPath(); ctx.moveTo(x - 5, LAYOUT.top - 9); ctx.lineTo(x + 5, LAYOUT.top - 9); ctx.lineTo(x, LAYOUT.top - 1); ctx.fill(); } }
+  // channels
+  const v = st.vdata;
+  rows.forEach((r, i) => {
+    const y = LAYOUT.top + 6 + i * LAYOUT.rowH, hiY = y + 4, loY = y + LAYOUT.rowH - 10;
+    ctx.fillStyle = r.color; ctx.fillRect(6, y + 6, 4, LAYOUT.rowH - 18);
+    ctx.fillStyle = "#d8dee6"; ctx.fillText(r.alias || "GPIO" + r.gpio, 15, y + 10);
+    if (r.alias) { ctx.fillStyle = "#8693a1"; ctx.fillText("GPIO" + r.gpio, 15, y + 23); }
+    if (!v || !v.channels || !v.channels[r.idx]) return;
+    const s = v.channels[r.idx].s, N = s.length, bw = (v.end - v.start) / N;
+    ctx.strokeStyle = r.color; ctx.fillStyle = r.color + "55"; ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    let prev = null;
+    for (let k = 0; k < N; k++) {
+      const x0 = s2x(v.start + k * bw), x1 = s2x(v.start + (k + 1) * bw), c = s.charCodeAt(k) - 48;
+      if (x1 < LAYOUT.left || x0 > W) { prev = c; continue; }
+      if (c === 2) { ctx.fillRect(x0, hiY, Math.max(1, x1 - x0), loY - hiY); ctx.moveTo(x1, hiY); prev = 2; continue; }
+      const yy = c ? hiY : loY;
+      if (prev !== null && prev !== c) { ctx.moveTo(x0, prev === 2 ? yy : (prev ? hiY : loY)); ctx.lineTo(x0, yy); }
+      else ctx.moveTo(x0, yy);
+      ctx.lineTo(x1, yy); prev = c;
+    }
+    ctx.stroke(); ctx.lineWidth = 1;
+    ctx.strokeStyle = "#1c232b"; ctx.beginPath(); ctx.moveTo(LAYOUT.left, y + LAYOUT.rowH - 4.5); ctx.lineTo(W, y + LAYOUT.rowH - 4.5); ctx.stroke();
+  });
+  // decoder rows
+  let y = LAYOUT.top + 6 + rows.length * LAYOUT.rowH + 4;
+  for (const d of st.decs) {
+    if (!d.anns) continue;
+    const groups = d.rowsShown;
+    for (const g of groups) {
+      ctx.fillStyle = d.color; ctx.fillText(g.label, 15, y + LAYOUT.decH / 2);
+      const list = g.items, a = st.view.a, b = st.view.b;
+      let lo = 0, hi = list.length; while (lo < hi) { const m = (lo + hi) >> 1; if (list[m].end < a) lo = m + 1; else hi = m; }
+      let lastX = -1;
+      for (let k = lo; k < list.length && list[k].start <= b; k++) {
+        const an = list[k]; let x0 = Math.max(LAYOUT.left, s2x(an.start)), x1 = Math.min(W, s2x(an.end));
+        if (x1 - x0 < 1) { if (x0 - lastX < 1) continue; x1 = x0 + 1; }
+        lastX = x1;
+        ctx.fillStyle = d.color + "33"; ctx.strokeStyle = d.color;
+        ctx.beginPath(); ctx.roundRect(x0 + .5, y + 2.5, x1 - x0 - 1, LAYOUT.decH - 6, 4); ctx.fill(); ctx.stroke();
+        if (x1 - x0 > 14) { ctx.save(); ctx.beginPath(); ctx.rect(x0 + 3, y, x1 - x0 - 6, LAYOUT.decH); ctx.clip();
+          ctx.fillStyle = "#e9eef3"; const tw = ctx.measureText(an.text).width;
+          ctx.fillText(an.text, tw < x1 - x0 - 8 ? (x0 + x1 - tw) / 2 : x0 + 4, y + LAYOUT.decH / 2 - 1); ctx.restore(); }
+      }
+      y += LAYOUT.decH;
+    }
+  }
+  // cursors
+  for (const [c, col, lab] of [[st.curA, "#ffb547", "A"], [st.curB, "#c792ea", "B"]]) {
+    if (c === null) continue; const x = s2x(c); if (x < LAYOUT.left || x > W) continue;
+    ctx.strokeStyle = col; ctx.beginPath(); ctx.moveTo(x + .5, LAYOUT.top); ctx.lineTo(x + .5, H); ctx.stroke();
+    ctx.fillStyle = col; ctx.fillText(lab, x + 4, LAYOUT.top + 8);
+  }
+  // measurement text
+  const tA = st.curA !== null ? (st.curA - trigS) / rate : null, tB = st.curB !== null ? (st.curB - trigS) / rate : null;
+  let m = `<b>${fmtRate(rate)}</b> · view ${fmtT(span)} · ${fmtN(Math.round(st.view.b - st.view.a))}samples`;
+  if (tA !== null) m += ` · A <b>${fmtT(tA)}</b>`;
+  if (tB !== null) m += ` · B <b>${fmtT(tB)}</b> · Δ <b>${fmtT(tB - tA)}</b> · 1/Δ <b>${fmtHz(1 / Math.abs(tB - tA))}</b>`;
+  $("#meas").innerHTML = m;
+}
+function stats() {
+  const v = st.vdata, tb = $("#stats tbody"); tb.innerHTML = "";
+  if (!v || !v.channels) return;
+  const rate = st.cap.rate, n = v.end - v.start;
+  for (const r of capRows()) {
+    const c = v.channels[r.idx]; if (!c) continue;
+    let f = NaN; if (c.rises > 1) f = (c.rises - 1) / ((c.last_rise - c.first_rise) / rate);
+    tb.insertAdjacentHTML("beforeend", `<tr><td><span style="color:${r.color}">■</span> ${r.alias || "GPIO" + r.gpio}</td><td>${fmtHz(f)}</td>
+      <td>${isFinite(f) ? fmtT(1 / f) : "–"}</td><td>${(100 * c.high / n).toFixed(2)} %</td><td>${c.rises} / ${c.falls}</td></tr>`);
+  }
+}
+// interaction
+let drag = null;
+cv.addEventListener("wheel", e => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.25 : 0.8, e.offsetX); }, {passive: false});
+cv.addEventListener("mousedown", e => { drag = {x: e.offsetX, a: st.view.a, b: st.view.b, moved: false}; });
+window.addEventListener("mousemove", e => {
+  if (!drag || !st.cap) return; const dx = e.clientX - cv.getBoundingClientRect().left - drag.x;
+  if (Math.abs(dx) > 3) drag.moved = true; if (!drag.moved) return;
+  const ds = dx / plotW() * (drag.b - drag.a); st.view = {a: drag.a - ds, b: drag.b - ds}; clampView(); scheduleView(30);
+});
+window.addEventListener("mouseup", e => {
+  if (drag && !drag.moved && st.cap && e.target === cv) {
+    const s = Math.round(x2s(e.offsetX)); if (e.shiftKey) st.curB = s; else st.curA = s; draw();
+  } drag = null;
+});
+cv.addEventListener("dblclick", () => fit());
+function fit() { if (!st.cap) return; st.view = {a: 0, b: st.cap.result.samples}; scheduleView(0); }
+$("#zin").onclick = () => zoom(0.5); $("#zout").onclick = () => zoom(2); $("#zfit").onclick = fit;
+$("#ztrig").onclick = () => { if (!st.cap) return; const s = st.cap.result.pre, sp = Math.min(st.view.b - st.view.a, 2000);
+  st.view = {a: s - sp / 2, b: s + sp / 2}; clampView(); scheduleView(0); };
+$("#keep").onclick = () => st.cap && api(`captures/${st.cap.id}/keep`, {method: "POST"}).then(() => $("#keep").textContent = "★ Kept");
+window.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (e.key === "+" || e.key === "=") zoom(0.5); else if (e.key === "-") zoom(2); else if (e.key === "0") fit();
+  else if (e.key === "t") $("#ztrig").click(); else if (e.key === "Enter" && !$("#run").disabled) $("#run").click();
+  else if (e.key === "ArrowLeft" || e.key === "ArrowRight") { if (!st.cap) return; const sp = (st.view.b - st.view.a) * 0.2 * (e.key === "ArrowLeft" ? -1 : 1);
+    st.view = {a: st.view.a + sp, b: st.view.b + sp}; clampView(); scheduleView(); }
+});
+
+/* ------------------------------------------------------------- decoders */
+const DEC_COLORS = ["#ffd866", "#5ee0d6", "#ff7ab6", "#a5d85f", "#82aaff", "#f78c6c"];
+const GUESS = {rx: ["rx", "txd", "tx"], tx: ["tx"], sda: ["sda"], scl: ["scl"], clk: ["clk", "sck", "sclk", "scl"], mosi: ["mosi", "sdo", "din"], miso: ["miso", "sdi", "dout"], cs: ["cs", "ss", "ce", "csn"]};
+$("#pdadd").onclick = async () => {
+  const pd = $("#pdsel").value; if (!pd) return;
+  const detail = await api("decoders/" + pd);
+  const d = {pd, detail, pins: {}, options: {}, anns: null, color: DEC_COLORS[st.decs.length % DEC_COLORS.length], open: true};
+  // guess pins from aliases
+  for (const ch of [...detail.channels, ...detail.optional_channels]) {
+    const names = GUESS[ch.id] || [ch.id];
+    const hit = st.sel.find(c => names.includes((c.alias || "").toLowerCase()));
+    if (hit) d.pins[ch.id] = hit.gpio;
+  }
+  if (!Object.keys(d.pins).length && detail.channels.length + detail.optional_channels.length === 1 && st.cap)
+    d.pins[(detail.channels[0] || detail.optional_channels[0]).id] = st.cap.channels[0];
+  st.decs.push(d); renderDecs();
+};
+function renderDecs() {
+  const el = $("#decs"); el.innerHTML = "";
+  const chans = st.cap ? st.cap.channels : st.sel.map(c => c.gpio);
+  st.decs.forEach((d, i) => {
+    const box = document.createElement("div"); box.className = "dec";
+    const pinRows = [...d.detail.channels.map(c => ({...c, req: true})), ...d.detail.optional_channels].map(c => {
+      const opts = `<option value="">–</option>` + chans.map(g => {
+        const al = (st.sel.find(s => s.gpio === g) || {}).alias; return `<option value="${g}" ${d.pins[c.id] == g ? "selected" : ""}>GPIO${g}${al ? " " + al : ""}</option>`; }).join("");
+      return `<label title="${c.desc}">${c.name}${c.req ? " *" : ""}</label><select data-pin="${c.id}">${opts}</select>`; }).join("");
+    const optRows = d.detail.options.map(o => {
+      const v = d.options[o.id] ?? o.default ?? "";
+      const ctl = o.values ? `<select data-opt="${o.id}">${o.values.map(x => `<option ${x == v ? "selected" : ""}>${x}</option>`).join("")}</select>`
+                           : `<input data-opt="${o.id}" value="${v}">`;
+      return `<label title="${o.id}">${o.desc}</label>${ctl}`; }).join("");
+    box.innerHTML = `<div class="head"><span style="color:${d.color}">■</span><b>${d.detail.name || d.pd}</b>
+      <span class="hint">${d.anns ? d.count + " annotations" : ""}</span>
+      <button class="btn mini" data-act="toggle">${d.open ? "▴" : "▾"}</button>
+      <button class="btn mini primary" data-act="run">Decode</button><button class="btn mini" data-act="del">✕</button></div>
+      <div style="display:${d.open ? "block" : "none"}"><div class="grid2">${pinRows}</div><div class="grid2">${optRows}</div></div>
+      <div class="hint err" data-err></div>`;
+    box.querySelectorAll("[data-pin]").forEach(s => s.onchange = () => { if (s.value === "") delete d.pins[s.dataset.pin]; else d.pins[s.dataset.pin] = Number(s.value); });
+    box.querySelectorAll("[data-opt]").forEach(s => s.onchange = () => d.options[s.dataset.opt] = s.value);
+    box.querySelector("[data-act=toggle]").onclick = () => { d.open = !d.open; renderDecs(); };
+    box.querySelector("[data-act=del]").onclick = () => { st.decs.splice(i, 1); renderDecs(); draw(); annTable(); };
+    box.querySelector("[data-act=run]").onclick = () => runDec(d, box);
+    el.append(box);
+  });
+}
+async function runDec(d, box) {
+  if (!st.cap) return;
+  const err = box.querySelector("[data-err]"); err.textContent = "decoding…";
+  const options = {};
+  for (const o of d.detail.options) { const v = d.options[o.id]; if (v !== undefined && v !== "" && v != o.default) options[o.id] = v; }
+  try {
+    const r = await api(`captures/${st.cap.id}/decode`, {method: "POST", body: {stack: [{pd: d.pd, pins: d.pins, options}]}});
+    if (!r.count && r.stderr) throw new Error(r.stderr);
+    d.anns = r.annotations; d.count = r.count;
+    // group annotations into rows by decoder instance + a coarse class split (short "bit" annotations vs data)
+    const rows = {};
+    for (const a of r.annotations) {
+      const isBit = /^[01]$/.test(a.text);
+      const key = isBit ? "bits" : "data";
+      (rows[key] = rows[key] || []).push(a);
+    }
+    d.rowsShown = Object.entries(rows).sort((a, b) => a[0] === "data" ? -1 : 1).map(([k, items]) => ({label: `${d.pd} ${k}`, items: items.sort((x, y) => x.start - y.start)}));
+    renderDecs(); draw(); annTable();
+  } catch (e) { err.textContent = e.message; }
+}
+function annTable() {
+  const tb = $("#anntab tbody"); tb.innerHTML = ""; let n = 0;
+  const all = st.decs.flatMap(d => (d.rowsShown || []).filter(r => !r.label.endsWith("bits")).flatMap(r => r.items.map(a => ({...a, color: d.color, pd: d.pd}))))
+    .sort((a, b) => a.start - b.start);
+  $("#anntab").style.display = all.length ? "" : "none";
+  for (const a of all.slice(0, 2000)) {
+    const tr = document.createElement("tr"); tr.className = "click";
+    tr.innerHTML = `<td>${fmtT((a.start - st.cap.result.pre) / st.cap.rate)}</td><td style="color:${a.color}">${a.pd}</td><td>${a.text.replace(/</g, "&lt;")}</td>`;
+    tr.onclick = () => { const sp = Math.max((a.end - a.start) * 6, 64), c = (a.start + a.end) / 2; st.view = {a: c - sp / 2, b: c + sp / 2}; clampView(); st.curA = a.start; st.curB = a.end; scheduleView(0); };
+    tb.append(tr); n++;
+  }
+}
+
+/* ----------------------------------------------------------------- GPIO */
+let gpTimer = null;
+async function gpioRefresh() {
+  try {
+    const pins = await api("gpio"), tb = $("#gptab tbody"); tb.innerHTML = "";
+    for (const p of pins) {
+      const h = INFO.header[p.gpio], noOut = INFO.no_output.includes(p.gpio);
+      const lvl = p.level === null ? `<span class="lvl l">–</span>` : `<span class="lvl ${p.level ? "h" : "l"}">${p.level ? "H" : "L"}</span>`;
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td><b>GPIO${p.gpio}</b></td><td>${h.phys}</td><td>${p.generator ? "PIO gen " + fmtHz(p.generator.freq) : p.desc}</td><td>${p.pull}</td><td>${lvl}</td>
+        <td style="white-space:nowrap">
+          <button class="btn mini" data-f="in" data-p="down" title="input, pull-down">In↓</button>
+          <button class="btn mini" data-f="in" data-p="up" title="input, pull-up">In↑</button>
+          <button class="btn mini" data-f="in" data-p="none" title="input, no pull">In</button>
+          <button class="btn mini" data-f="out" data-v="1" ${noOut ? "disabled" : ""}>Out H</button>
+          <button class="btn mini" data-f="out" data-v="0" ${noOut ? "disabled" : ""}>Out L</button>
+          <button class="btn mini" data-f="none" title="disconnected">–</button></td>
+        <td class="hint" style="font-family:inherit">${h.note ? "⚠ " + h.note : (h.alt || "")}</td>`;
+      tr.querySelectorAll("button").forEach(b => b.onclick = async () => {
+        try { await api("gpio/" + p.gpio, {method: "POST", body: {func: b.dataset.f, pull: b.dataset.p || ({pu: "up", pd: "down", pn: "none"}[p.pull] || "none"), value: Number(b.dataset.v || 0)}}); }
+        catch (e) { alert(e.message); }
+        gpioRefresh();
+      });
+      tb.append(tr);
+    }
+    const info = await api("info"), gl = $("#glist"); gl.innerHTML = "";
+    for (const [g, v] of Object.entries(info.generators)) {
+      const d = document.createElement("div"); d.className = "row";
+      d.innerHTML = `<span>GPIO${g}: <b>${fmtHz(v.freq)}</b>, ${(v.duty * 100).toFixed(1)} %</span><button class="btn mini danger">Stop</button>`;
+      d.querySelector("button").onclick = () => api("gen/" + g, {method: "DELETE"}).then(gpioRefresh);
+      gl.append(d);
+    }
+  } catch (e) { console.error(e); }
+}
+$("#gpref").onclick = gpioRefresh;
+$("#gstart").onclick = async () => {
+  try { const r = await api("gen", {method: "POST", body: {gpio: Number($("#gpin").value), freq: Number($("#gfreq").value) * Number($("#gfu").value), duty: Number($("#gduty").value) / 100}});
+    $("#gmsg").textContent = `running ${fmtHz(r.freq)}, ${(r.duty * 100).toFixed(2)} %`; gpioRefresh(); }
+  catch (e) { $("#gmsg").textContent = e.message; }
+};
+
+/* -------------------------------------------------------------- history */
+async function histRefresh() {
+  const caps = await api("captures"), tb = $("#htab tbody"); tb.innerHTML = "";
+  for (const c of caps) {
+    const tr = document.createElement("tr"); tr.className = "click";
+    tr.innerHTML = `<td>${new Date(c.created * 1000).toLocaleString()}</td><td>${c.name || ""}</td><td>${(c.channels || []).map(g => "GPIO" + g).join(" ")}</td>
+      <td>${c.rate ? fmtRate(c.rate) : ""}</td><td>${c.result ? fmtN(c.result.samples) : ""}</td><td>${c.trig || ""}</td>
+      <td>${c.state}${c.result && c.result.overrun ? " ⚠" : ""}</td><td><a class="btn mini" href="/api/captures/${c.id}/capture.sr" onclick="event.stopPropagation()">.sr</a>
+      <button class="btn mini danger">✕</button></td>`;
+    tr.onclick = () => { if (c.result) { tab("analyser"); loadCapture(c.id); } };
+    tr.querySelector("button").onclick = e => { e.stopPropagation(); api("captures/" + c.id, {method: "DELETE"}).then(histRefresh); };
+    tb.append(tr);
+  }
+}
+$("#href").onclick = histRefresh;
+
+/* ----------------------------------------------------------------- tabs */
+function tab(t) {
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
+  document.querySelectorAll(".tabs").forEach(el => el.classList.toggle("on", el.id === "tab-" + t));
+  clearInterval(gpTimer);
+  if (t === "gpio") { gpioRefresh(); gpTimer = setInterval(() => $("#gpauto").checked && gpioRefresh(), 1000); }
+  if (t === "history") histRefresh();
+  if (t === "analyser") resize();
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => tab(b.dataset.tab));
+init().catch(e => { setStatus("no connection", "err"); $("#ov").textContent = "Cannot reach the labla service: " + e.message; });
+</script>
+</body>
+</html>

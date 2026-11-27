@@ -1,0 +1,310 @@
+#!/usr/bin/env python3
+"""labla — command line client for the labla network logic analyser.
+
+  labla info
+  labla gpio                          # status of all GPIO
+  labla gpio 22 out 1                 # drive high   (protected pins refused)
+  labla gpio 22 in --pull up          # input with pull-up
+  labla gpio 22 none
+  labla gen 22 1k [--duty 25]         # PIO square wave / PWM
+  labla gen stop 22
+  labla capture -c 17,22,23 -r 10M -t 20ms [--trig 22:r] [--pre 10] [--timeout 5]
+                [-o file.sr] [--decode uart:rx=17:baudrate=115200] [--alias 17=RX]
+  labla list
+  labla stats ID [--start S --end S]  # frequency / duty per channel
+  labla decode ID uart rx=17 baudrate=115200 [-A uart=rx-data]
+  labla get ID -o file.sr
+  labla decoders [uart]
+
+Server: $LABLA_URL (default http://raspberrypi.local:8080)
+"""
+import argparse
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+
+URL = os.environ.get("LABLA_URL", "http://raspberrypi.local:8080").rstrip("/")
+SI = {"k": 1e3, "K": 1e3, "M": 1e6, "G": 1e9, "m": 1e-3, "u": 1e-6, "µ": 1e-6, "n": 1e-9}
+
+
+def num(s):
+    """'10M' -> 1e7, '2.5k' -> 2500, '20ms' -> 0.02 (unit letters s/Hz/S ignored)."""
+    s = str(s).strip()
+    for suf in ("Hz", "S/s", "sps", "s", "S"):
+        if s.endswith(suf) and len(s) > len(suf):
+            s = s[: -len(suf)]
+            break
+    if s and s[-1] in SI:
+        return float(s[:-1]) * SI[s[-1]]
+    return float(s)
+
+
+def req(method, path, body=None, raw=False):
+    data = json.dumps(body).encode() if body is not None else None
+    r = urllib.request.Request(URL + "/api/" + path, data=data, method=method,
+                               headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(r, timeout=600) as f:
+            return f.read() if raw else json.loads(f.read() or b"null")
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.loads(e.read()).get("error")
+        except Exception:  # noqa: BLE001
+            msg = e.reason
+        sys.exit(f"labla: {msg} (HTTP {e.code})")
+    except urllib.error.URLError as e:
+        sys.exit(f"labla: cannot reach {URL}: {e.reason}")
+
+
+def fmt_t(s):
+    a = abs(s)
+    if a == 0:
+        return "0"
+    for lim, mul, u in ((1e-6, 1e9, "ns"), (1e-3, 1e6, "µs"), (1, 1e3, "ms")):
+        if a < lim:
+            return f"{s * mul:.4g} {u}"
+    return f"{s:.4g} s"
+
+
+def fmt_hz(f):
+    if not f or f <= 0:
+        return "-"
+    for lim, u in ((1e6, "MHz"), (1e3, "kHz")):
+        if f >= lim:
+            return f"{f / lim:.6g} {u}"
+    return f"{f:.5g} Hz"
+
+
+def cmd_info(a):
+    i = req("GET", "info")
+    print(f"{i['name']} {i['version']} on {i['host']} ({i['model']})  busy={i['busy']}")
+    print("max rate per window width:", ", ".join(f"{w}ch {v['max_rate'] / 1e6:g} MS/s" for w, v in i["widths"].items()))
+    print("no-output pins:", ", ".join(f"GPIO{g}" for g in i["no_output"]))
+    for g, v in i["generators"].items():
+        print(f"generator GPIO{g}: {fmt_hz(v['freq'])} duty {v['duty'] * 100:.1f}%")
+
+
+def cmd_gpio(a):
+    if a.gpio is None:
+        info = {h["gpio"]: h for h in req("GET", "info")["header"]}
+        for p in req("GET", "gpio"):
+            h = info[p["gpio"]]
+            lvl = "-" if p["level"] is None else ("H" if p["level"] else "L")
+            gen = f"  gen {fmt_hz(p['generator']['freq'])}" if p.get("generator") else ""
+            print(f"GPIO{p['gpio']:<3} pin {h['phys']:>2}  {p['func']:<4} {p['pull']}  {lvl}{gen}"
+                  f"{'  ⚠ ' + h['note'] if h.get('note') else ''}")
+        return
+    body = {"func": a.func or "in", "pull": a.pull}
+    if a.func == "out":
+        body["value"] = int(a.value or 0)
+    p = req("POST", f"gpio/{a.gpio}", body)
+    print(f"GPIO{p['gpio']}: {p['func']} {p['pull']} level={p['level']}")
+
+
+def cmd_gen(a):
+    if a.what == "stop":
+        req("DELETE", f"gen/{int(a.arg)}")
+        print(f"stopped GPIO{a.arg}")
+        return
+    r = req("POST", "gen", {"gpio": int(a.what), "freq": num(a.arg), "duty": a.duty / 100})
+    print(f"GPIO{r['gpio']}: {fmt_hz(r['freq'])}, duty {r['duty'] * 100:.2f}%")
+
+
+def parse_decode(spec):
+    """uart:rx=17:baudrate=115200  ->  layer dict (numeric pin values = GPIO)."""
+    parts = spec.split(":")
+    layer = {"pd": parts[0], "pins": {}, "options": {}}
+    for kv in parts[1:]:
+        k, v = kv.split("=", 1)
+        if v.isdigit() and k in ("rx", "tx", "sda", "scl", "clk", "mosi", "miso", "cs", "data", "owr", "pwm",
+                                 "can_rx", "ir", "din", "dout", "sck", "ws", "tck", "tms", "tdi", "tdo",
+                                 "swclk", "swdio", "dp", "dm", "mdc", "mdio", "lin", "rxtx", "d0", "d1", "d2",
+                                 "d3", "d4", "d5", "d6", "d7", "rst", "srst"):
+            layer["pins"][k] = int(v)
+        else:
+            layer["options"][k] = v
+    return layer
+
+
+def print_decode(r, rate, pre):
+    for an in r["annotations"]:
+        print(f"{fmt_t((an['start'] - pre) / rate):>12}  {an['pd']:<8} {an['text']}")
+    if r.get("stderr"):
+        print(r["stderr"], file=sys.stderr)
+    print(f"-- {r['count']} annotations", file=sys.stderr)
+
+
+def wait(cid, quiet=False):
+    last = None
+    while True:
+        m = req("GET", f"captures/{cid}")
+        s = m["state"]
+        if s != last and not quiet:
+            print(f"  {s}", file=sys.stderr)
+            last = s
+        if s in ("done", "stopped", "timeout", "aborted", "error"):
+            return m
+        time.sleep(0.2)
+
+
+def cmd_capture(a):
+    chans = []
+    for c in a.channels.split(","):      # "17,22" or ranges "16-23"
+        lo, _, hi = c.partition("-")
+        chans += range(int(lo), int(hi or lo) + 1)
+    trig = []
+    for t in a.trig or []:
+        for x in t.split(","):
+            g, c = x.split(":")
+            trig.append({"gpio": int(g), "cond": c})
+    body = {"channels": chans, "rate": num(a.rate), "trigger": trig, "pre": a.pre / 100 if trig else 0,
+            "timeout": a.timeout, "pull": a.pull, "name": a.name or ""}
+    if a.samples:
+        body["samples"] = int(num(a.samples))
+    else:
+        body["duration"] = num(a.time)
+    if a.alias:
+        body["aliases"] = dict(x.split("=", 1) for x in a.alias)
+    m = req("POST", "captures", body)
+    cid = m["id"]
+    print(f"capture {cid}: GPIO{m['base']}..{m['base'] + m['width'] - 1} ({m['width']} ch), "
+          f"{m['rate'] / 1e6:g} MS/s, {m['samples']} samples", file=sys.stderr)
+    try:
+        m = wait(cid)
+    except KeyboardInterrupt:
+        req("POST", f"captures/{cid}/stop")
+        m = wait(cid, quiet=True)
+    if m["state"] == "error":
+        sys.exit(f"labla: {m.get('error')}")
+    if m["state"] == "timeout":
+        sys.exit(f"labla: trigger did not fire within {m['timeout']} s")
+    res = m["result"]
+    print(f"{cid}  {res['samples']} samples @ {res['rate'] / 1e6:g} MS/s = {fmt_t(res['samples'] / res['rate'])}"
+          f"{', trigger at sample ' + str(res['pre']) if m['trig'] else ''}"
+          f"{'  ⚠ DMA overrun — lower the rate' if res.get('overrun') else ''}")
+    if a.output:
+        open(a.output, "wb").write(req("GET", f"captures/{cid}/capture.sr", raw=True))
+        print(f"saved {a.output}", file=sys.stderr)
+    if not a.quiet:
+        show_stats(cid, m)
+    for spec in a.decode or []:
+        r = req("POST", f"captures/{cid}/decode", {"stack": [parse_decode(spec)], "annotations": a.annotations})
+        print_decode(r, res["rate"], res["pre"])
+
+
+def show_stats(cid, m, start=0, end=-1):
+    v = req("GET", f"captures/{cid}/view?start={start}&end={end}&buckets=1")
+    rate, n = v["rate"], v["end"] - v["start"]
+    al = m.get("aliases") or {}
+    for c in v["channels"]:
+        if c["gpio"] not in m["channels"]:
+            continue
+        f = (c["rises"] - 1) / ((c["last_rise"] - c["first_rise"]) / rate) if c["rises"] > 1 else 0
+        name = f"GPIO{c['gpio']}" + (f" ({al[str(c['gpio'])]})" if str(c["gpio"]) in al else "")
+        print(f"  {name:<16} {fmt_hz(f):>14}  duty {100 * c['high'] / n:6.2f}%  edges {c['rises']}↑ {c['falls']}↓")
+
+
+def cmd_list(a):
+    for c in req("GET", "captures")[: a.n]:
+        r = c.get("result") or {}
+        print(f"{c['id']}  {c['state']:<8} GPIO {','.join(map(str, c.get('channels') or []))}"
+              f"  {(c.get('rate') or 0) / 1e6:g} MS/s  {r.get('samples', '')}  {c.get('trig') or ''}  {c.get('name') or ''}")
+
+
+def cmd_stats(a):
+    m = req("GET", f"captures/{a.id}")
+    show_stats(a.id, m, a.start, a.end)
+
+
+def cmd_decode(a):
+    m = req("GET", f"captures/{a.id}")
+    layer = parse_decode(":".join([a.decoder, *a.args]))
+    r = req("POST", f"captures/{a.id}/decode", {"stack": [layer], "annotations": a.annotations})
+    print_decode(r, m["result"]["rate"], m["result"]["pre"])
+
+
+def cmd_get(a):
+    out = a.output or f"labla-{a.id}.sr"
+    open(out, "wb").write(req("GET", f"captures/{a.id}/capture.sr", raw=True))
+    print(out)
+
+
+def cmd_decoders(a):
+    if a.id:
+        d = req("GET", f"decoders/{a.id}")
+        print(f"{d['id']}: {d.get('long_name', '')}\n  {d.get('description', '')}")
+        for c in d["channels"]:
+            print(f"  channel {c['id']:<8} (required) {c['desc']}")
+        for c in d["optional_channels"]:
+            print(f"  channel {c['id']:<8} (optional) {c['desc']}")
+        for o in d["options"]:
+            print(f"  option  {o['id']:<16} {o['desc']}  default={o.get('default')}"
+                  f"{'  values=' + '/'.join(o['values']) if o.get('values') else ''}")
+        for an in d["annotations"]:
+            print(f"  annotation {an['id']}: {an['desc']}")
+        return
+    for d in req("GET", "decoders"):
+        print(f"{d['id']:<20} {d['name']}")
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="labla", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sp = ap.add_subparsers(dest="cmd", required=True)
+    sp.add_parser("info").set_defaults(f=cmd_info)
+    p = sp.add_parser("gpio")
+    p.add_argument("gpio", nargs="?", type=int)
+    p.add_argument("func", nargs="?", choices=["in", "out", "none"])
+    p.add_argument("value", nargs="?")
+    p.add_argument("--pull", default="none", choices=["up", "down", "none"])
+    p.set_defaults(f=cmd_gpio)
+    p = sp.add_parser("gen")
+    p.add_argument("what", help="GPIO number, or 'stop'")
+    p.add_argument("arg", help="frequency (e.g. 1k, 2.5M), or GPIO to stop")
+    p.add_argument("--duty", type=float, default=50, help="percent")
+    p.set_defaults(f=cmd_gen)
+    p = sp.add_parser("capture", aliases=["cap"])
+    p.add_argument("-c", "--channels", required=True, help="GPIO list, e.g. 17,22,23")
+    p.add_argument("-r", "--rate", default="1M")
+    p.add_argument("-t", "--time", default="10ms")
+    p.add_argument("-n", "--samples")
+    p.add_argument("--trig", action="append", help="GPIO:cond, cond r/f/e/h/l; repeat or comma-separate (AND)")
+    p.add_argument("--pre", type=float, default=10, help="pre-trigger percent")
+    p.add_argument("--timeout", type=float, default=10)
+    p.add_argument("--pull", default="down", choices=["up", "down", "none"])
+    p.add_argument("--name")
+    p.add_argument("--alias", action="append", help="17=RX")
+    p.add_argument("-o", "--output", help="save sigrok .sr file")
+    p.add_argument("--decode", action="append", help="pd:pin=GPIO:opt=val, e.g. uart:rx=17:baudrate=9600")
+    p.add_argument("-A", "--annotations")
+    p.add_argument("-q", "--quiet", action="store_true")
+    p.set_defaults(f=cmd_capture)
+    p = sp.add_parser("list", aliases=["ls"])
+    p.add_argument("-n", type=int, default=20)
+    p.set_defaults(f=cmd_list)
+    p = sp.add_parser("stats")
+    p.add_argument("id")
+    p.add_argument("--start", type=int, default=0)
+    p.add_argument("--end", type=int, default=-1)
+    p.set_defaults(f=cmd_stats)
+    p = sp.add_parser("decode")
+    p.add_argument("id")
+    p.add_argument("decoder")
+    p.add_argument("args", nargs="*", help="pin=GPIO / option=value")
+    p.add_argument("-A", "--annotations")
+    p.set_defaults(f=cmd_decode)
+    p = sp.add_parser("get")
+    p.add_argument("id")
+    p.add_argument("-o", "--output")
+    p.set_defaults(f=cmd_get)
+    p = sp.add_parser("decoders")
+    p.add_argument("id", nargs="?")
+    p.set_defaults(f=cmd_decoders)
+    a = ap.parse_args()
+    a.f(a)
+
+
+if __name__ == "__main__":
+    main()

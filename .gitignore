@@ -1,0 +1,17 @@
+# build products
+software/pi/labla_engine
+software/pi/deps/
+__pycache__/
+*.pyc
+
+# KiCad
+hardware/**/build/
+hardware/**/*.kicad_prl
+hardware/**/*-backups/
+hardware/**/.history/
+hardware/**/fp-info-cache
+hardware/**/*.net
+hardware/**/*-drc.rpt
+hardware/**/*.lck
+hardware/**/production/*.step
+hardware/**/production/kicad-pos.csv

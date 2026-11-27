@@ -1,0 +1,13 @@
+[Unit]
+Description=labla network logic analyser (RP1 PIO)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/labla/labla_server.py
+WorkingDirectory=%h/labla
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

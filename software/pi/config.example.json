@@ -1,0 +1,11 @@
+{
+  "host": "0.0.0.0",
+  "port": 8080,
+  "keep_captures": 50,
+  "max_capture_bytes": 4294967296,
+  "no_output": [0, 1],
+  "notes": {
+    "0": "HAT ID EEPROM (ID_SD)",
+    "1": "HAT ID EEPROM (ID_SC)"
+  }
+}
